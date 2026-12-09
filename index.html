@@ -315,6 +315,30 @@ textarea{resize:vertical;min-height:70px}
   </div>
 </div>
 
+<!-- LESEN EINGABE -->
+<div id="s-lesen" class="screen">
+  <div class="nav-bar">
+    <button class="btn icon-btn" onclick="showScreen('s-home')">←</button>
+    <h2>📖 Lesetraining</h2>
+  </div>
+  <div class="card">
+    <p style="font-weight:600;margin-bottom:4px">Wie lange hast du heute gelesen?</p>
+    <p class="muted" style="font-size:13px;margin-bottom:14px">Trage deine Zeit für den Text ein:</p>
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px">
+      <input type="number" id="leseMinuten" placeholder="0" min="0" max="99" style="width:72px;font-size:28px;font-weight:700;text-align:center;padding:10px 6px">
+      <span style="font-size:18px;font-weight:600">min</span>
+      <input type="number" id="leseSekunden" placeholder="00" min="0" max="59" style="width:72px;font-size:28px;font-weight:700;text-align:center;padding:10px 6px">
+      <span style="font-size:18px;font-weight:600">sek</span>
+    </div>
+    <div id="leseWortInfo" class="muted" style="font-size:13px;margin-bottom:14px"></div>
+    <button class="btn success" onclick="saveLeseeintrag()">✓ Eintragen</button>
+  </div>
+  <div class="card" id="leseVerlaufCard">
+    <h3 style="margin-bottom:10px">📈 Mein Fortschritt</h3>
+    <div id="leseVerlaufMini"></div>
+  </div>
+</div>
+
 <!-- WOCHENÜBERSICHT -->
 <div id="s-week" class="screen">
   <div class="nav-bar">
@@ -334,6 +358,14 @@ textarea{resize:vertical;min-height:70px}
     </div>
 
     <div class="card"><h3 style="margin-bottom:10px">⭐ Ich-kann-Kartei</h3><div id="ikMain" style="display:flex;flex-wrap:wrap;gap:6px"></div></div>
+
+    <!-- Lesefortschritt -->
+    <div class="card" id="wkLeseCard" style="display:none">
+      <h3 style="margin-bottom:4px">📖 Lesefortschritt</h3>
+      <p class="muted" style="font-size:12px;margin-bottom:12px">Wörter pro Minute über die Zeit</p>
+      <div id="wkLeseGraph"></div>
+      <div id="wkLeseEintraege" style="margin-top:10px;display:flex;flex-direction:column;gap:4px"></div>
+    </div>
   </div>
 
 </div>
@@ -389,6 +421,11 @@ textarea{resize:vertical;min-height:70px}
       <option value="A">Niveau A (einfacher)</option>
       <option value="B">Niveau B (anspruchsvoller)</option>
     </select>
+    <span class="section-label">LESETEXT – ANZAHL WÖRTER</span>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
+      <input type="number" id="kindLeseWoerter" min="10" max="500" placeholder="z.B. 80" style="width:100px">
+      <span class="muted" style="font-size:13px">Wörter im aktuellen Lesetext</span>
+    </div>
     <span class="section-label">VORGLÜHÜBUNG SCHWIERIGKEIT</span>
     <select id="kindSnakeLevel" style="margin-bottom:12px">
       <option value="1">Stufe 1 – einfach</option>
@@ -653,8 +690,7 @@ let adminId=null,adminData=null,merkEditOpen=false;
 let allSaetze=[];
 let wsCurrentSatz=null,wsLueckenWords=[],wsCorrectWords=new Set();
 
-function mkData(){return{wordQueue:[],activeWords:[],ichKann:[],sessions:[],strategie:'',snakeLevel:1,niveau:'A',merkPos:{},wochensatzHistory:{}};}
-
+function mkData(){return{wordQueue:[],activeWords:[],ichKann:[],sessions:[],strategie:'',snakeLevel:1,niveau:'A',merkPos:{},wochensatzHistory:{},leseEintraege:[]};}
 async function init(){
   kinder=await dbGet('kinder')||[];
   allSaetze=await dbGet('saetze')||DEFAULT_SAETZE;
@@ -839,12 +875,14 @@ function renderHome(){
       <button class="btn orange" onclick="startVorgluehung()">🔥 1. Vorglühübung</button>
       <button class="btn purple" onclick="startWochensatz()" style="margin-top:8px">📝 2. Wochensatz</button>
       <button class="btn primary" onclick="startTraining()" style="margin-top:8px">⭐ 3. Lernwörter üben</button>
+      ${getLeseBtn()}
       <button class="btn ghost" onclick="showWeekReview()" style="margin-top:8px">📊 Wochenübersicht & Statistik</button>`;
   } else {
     btnDiv.innerHTML=`
       <button class="btn orange" onclick="startVorgluehung()">🔥 1. Vorglühübung</button>
       <button class="btn purple" onclick="startWochensatz()" style="margin-top:8px">📝 2. Wochensatz</button>
       <button class="btn primary" onclick="startTraining()" style="margin-top:8px">⭐ 3. Lernwörter üben</button>
+      ${getLeseBtn()}
       <button class="btn ghost" onclick="showWeekReview()" style="margin-top:8px">📊 Wochenübersicht & Statistik</button>`;
   }
 }
@@ -1334,6 +1372,7 @@ async function openKindAdmin(id){
   document.getElementById('kindSnakeLevel').value=adminData.snakeLevel||1;
   document.getElementById('kindStartKlasse').value=adminData.startKlasse||2;
   document.getElementById('kindNiveau').value=adminData.niveau||'A';
+  document.getElementById('kindLeseWoerter').value=adminData.leseWoerter||'';
   // Merkstatus wird nicht mehr separat angezeigt
   // merkEdit entfernt
   // Sync wordLists from activeWords if not yet migrated
@@ -1357,6 +1396,8 @@ async function saveSettings(){
   adminData.snakeLevel=parseInt(document.getElementById('kindSnakeLevel').value);
   adminData.startKlasse=parseInt(document.getElementById('kindStartKlasse').value);
   adminData.niveau=document.getElementById('kindNiveau').value;
+  const lw=parseInt(document.getElementById('kindLeseWoerter').value);
+  if(lw>0)adminData.leseWoerter=lw;
   await dbSet('k_'+adminId,adminData);alert('✓ Gespeichert!');
 }
 
@@ -1822,6 +1863,121 @@ async function importData(event){
   // Startseite aktualisieren (neuer Wochensatz soll sofort sichtbar sein)
   if(document.getElementById('s-home').classList.contains('active'))renderHome();
 }
+
+// =================== LESETRAINING ===================
+function getLeseBtn(){
+  const day=getDayOfWeek();
+  // Mittwoch (3) hervorgehoben, aber immer sichtbar
+  if(day===3){
+    return `<div style="background:#e0f2fe;border:2px solid #0284c7;border-radius:14px;padding:10px 14px;margin-top:8px;display:flex;align-items:center;gap:10px">
+      <span style="font-size:20px">📖</span>
+      <div style="flex:1"><div style="font-weight:700;color:#0284c7;font-size:14px">Mittwoch: Lesezeit eintragen!</div><div style="font-size:11px;color:#0369a1">RTI-Lesetraining</div></div>
+      <button class="btn sm" style="background:#0284c7;color:#fff;flex-shrink:0" onclick="showLeseEingabe()">Eintragen →</button>
+    </div>`;
+  }
+  return `<button class="btn ghost" onclick="showLeseEingabe()" style="margin-top:8px">📖 Lesezeit eintragen</button>`;
+}
+
+function showLeseEingabe(){
+  if(!curData.leseEintraege)curData.leseEintraege=[];
+  document.getElementById('leseMinuten').value='';
+  document.getElementById('leseSekunden').value='';
+  const wz=curData.leseWoerter||0;
+  document.getElementById('leseWortInfo').textContent=wz?`Dein Text hat ${wz} Wörter.`:'(Wortanzahl wird von deiner Lehrperson eingestellt)';
+  renderLeseVerlaufMini();
+  showScreen('s-lesen');
+}
+
+async function saveLeseeintrag(){
+  const min=parseInt(document.getElementById('leseMinuten').value)||0;
+  const sek=parseInt(document.getElementById('leseSekunden').value)||0;
+  const totalSek=min*60+sek;
+  if(totalSek<5){alert('Bitte eine gültige Zeit eingeben.');return;}
+  if(!curData.leseEintraege)curData.leseEintraege=[];
+  const woerter=curData.leseWoerter||0;
+  const wpm=woerter>0?Math.round(woerter/(totalSek/60)):0;
+  const eintrag={datum:new Date().toISOString().slice(0,10),sek:totalSek,woerter,wpm};
+  curData.leseEintraege.push(eintrag);
+  await dbSet('k_'+curKind.id,curData);
+  const msg=wpm>0?`✓ Eingetragen!\n${min}:${String(sek).padStart(2,'0')} Minuten\n→ ${wpm} Wörter/Minute`:`✓ Eingetragen!\n${min}:${String(sek).padStart(2,'0')} Minuten`;
+  alert(msg);
+  showScreen('s-home');renderHome();
+}
+
+function renderLeseVerlaufMini(){
+  renderLeseGraph('leseVerlaufMini',curData.leseEintraege||[],160);
+}
+
+function renderLeseGraph(containerId,eintraege,height){
+  const el=document.getElementById(containerId);
+  if(!el)return;
+  if(!eintraege||eintraege.length<2){
+    el.innerHTML='<p class="muted" style="font-size:13px">Noch zu wenige Einträge für eine Kurve (mind. 2).</p>';
+    return;
+  }
+  const W=el.clientWidth||300;const H=height||180;
+  const pad={t:16,r:16,b:32,l:46};
+  const iW=W-pad.l-pad.r;const iH=H-pad.t-pad.b;
+  // Nur Einträge mit wpm > 0 für Kurve; falls kein wpm, Zeit in Sek anzeigen
+  const hasWpm=eintraege.some(e=>e.wpm>0);
+  const vals=eintraege.map(e=>hasWpm?e.wpm:e.sek);
+  const minV=Math.min(...vals);const maxV=Math.max(...vals);
+  const range=maxV-minV||1;
+  const xs=eintraege.map((_,i)=>pad.l+i/(eintraege.length-1)*iW);
+  const ys=vals.map(v=>pad.t+iH-(v-minV)/range*iH);
+  // Linie
+  const pts=xs.map((x,i)=>`${i===0?'M':'L'}${x.toFixed(1)},${ys[i].toFixed(1)}`).join(' ');
+  // Fläche unter Kurve
+  const area=`${pts} L${xs[xs.length-1].toFixed(1)},${(pad.t+iH).toFixed(1)} L${pad.l.toFixed(1)},${(pad.t+iH).toFixed(1)} Z`;
+  // X-Achsen-Labels (Datum, gekürzt)
+  const xLabels=eintraege.map((e,i)=>{
+    const d=e.datum?e.datum.slice(5):'';// MM-DD
+    return `<text x="${xs[i].toFixed(1)}" y="${(pad.t+iH+18).toFixed(1)}" text-anchor="middle" font-size="10" fill="#6B7280">${d}</text>`;
+  }).join('');
+  // Y-Achsen-Labels
+  const ySteps=3;
+  const yLabels=Array.from({length:ySteps+1},(_,i)=>{
+    const v=Math.round(minV+range*i/ySteps);
+    const y=pad.t+iH-i/ySteps*iH;
+    return `<text x="${(pad.l-6).toFixed(1)}" y="${(y+4).toFixed(1)}" text-anchor="end" font-size="10" fill="#6B7280">${v}</text>
+    <line x1="${pad.l}" y1="${y.toFixed(1)}" x2="${(pad.l+iW).toFixed(1)}" y2="${y.toFixed(1)}" stroke="#E5E7EB" stroke-width="1"/>`;
+  }).join('');
+  // Punkte
+  const dots=xs.map((x,i)=>`<circle cx="${x.toFixed(1)}" cy="${ys[i].toFixed(1)}" r="4" fill="var(--blue)" stroke="#fff" stroke-width="2"/>
+    <title>${eintraege[i].datum}: ${vals[i]}${hasWpm?' Wörter/Min':' Sek'}</title>`).join('');
+  el.innerHTML=`<svg width="100%" viewBox="0 0 ${W} ${H}" style="overflow:visible">
+    ${yLabels}
+    <path d="${area}" fill="var(--lblue)" opacity="0.5"/>
+    <path d="${pts}" fill="none" stroke="var(--blue)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    ${dots}
+    ${xLabels}
+    <text x="${(pad.l+iW/2).toFixed(1)}" y="${H}" text-anchor="middle" font-size="10" fill="#6B7280">${hasWpm?'Wörter / Minute':'Sekunden'}</text>
+  </svg>`;
+}
+
+// Lesefortschritt in Wochenübersicht einblenden
+const _origShowWeekReview=showWeekReview;
+showWeekReview=function(){
+  _origShowWeekReview();
+  const eintraege=curData.leseEintraege||[];
+  const card=document.getElementById('wkLeseCard');
+  if(eintraege.length>0){
+    card.style.display='block';
+    renderLeseGraph('wkLeseGraph',eintraege,180);
+    // Letzte 5 Einträge als Liste
+    const listEl=document.getElementById('wkLeseEintraege');
+    listEl.innerHTML=[...eintraege].reverse().slice(0,5).map(e=>{
+      const min=Math.floor(e.sek/60);const sek=e.sek%60;
+      return `<div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;border-bottom:1px solid var(--border)">
+        <span>${e.datum}</span>
+        <span style="color:var(--muted)">${min}:${String(sek).padStart(2,'0')} min</span>
+        ${e.wpm?`<span class="tag blue" style="font-size:11px">${e.wpm} W/min</span>`:''}
+      </div>`;
+    }).join('');
+  } else {
+    card.style.display='none';
+  }
+};
 
 init();
 </script>
